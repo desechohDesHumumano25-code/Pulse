@@ -8,7 +8,9 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -48,6 +50,7 @@ var (
 )
 
 const (
+	maxShown   = 2000 // rows in the list
 	idSearch   = 101
 	idList     = 102
 	idOpen     = 103
@@ -107,11 +110,13 @@ type ofn struct {
 	Reserved2, FlagsEx                           uint32
 }
 type scanResult struct {
-	tracks []track
-	err    string
+	tracks  []track
+	err     string
+	damaged string
 }
 
 var app struct {
+	indexLocked                                                                  atomic.Bool
 	hwnd, instance, search, list, folder, status, info, searchLabel, folderLabel uintptr
 	buttons                                                                      map[int]uintptr
 	tracks                                                                       []track
@@ -126,7 +131,7 @@ var app struct {
 	lastStatus, lastInfo                                                         string
 	statusMessage, infoMessage                                                   localizedText
 	handled                                                                      bool
-	queryPending                                                                 bool
+	queryPending, truncated                                                      bool
 	searchTimer                                                                  bool
 	indexPath                                                                    string
 	indexWarning                                                                 string
@@ -154,8 +159,7 @@ func sm(h uintptr, m uint32, w, l uintptr) uintptr {
 func control(class, title string, style, ex uint32, id int) uintptr {
 	c, t := utf(class), utf(title)
 	h, _, _ := createWindow.Call(uintptr(ex), uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(t)), uintptr(style|0x50000000), 0, 0, 1, 1, app.hwnd, uintptr(id), app.instance, 0)
-	font, _, _ := getStock.Call(17)
-	sm(h, wmSetFont, font, 1)
+	sm(h, wmSetFont, uiFont, 1)
 	return h
 }
 func initControls() {
@@ -184,12 +188,12 @@ func position(h uintptr, x, y, w, hh int) {
 	if hh < 1 {
 		hh = 1
 	}
-	move.Call(h, uintptr(x), uintptr(y), uintptr(w), uintptr(hh), 1)
+	move.Call(h, uintptr(px(x)), uintptr(px(y)), uintptr(px(w)), uintptr(px(hh)), 1)
 }
 func layout() {
 	var r rect
 	getRect.Call(app.hwnd, uintptr(unsafe.Pointer(&r)))
-	w, h := max(int(r.R), 360), max(int(r.B), 270)
+	w, h := max(int(r.R)*96/dpi, 360), max(int(r.B)*96/dpi, 270)
 	position(app.searchLabel, 12, 12, w-276, 19)
 	position(app.buttons[idLanguage], w-254, 7, 104, 24)
 	position(app.buttons[idTheme], w-142, 7, 130, 24)
@@ -230,9 +234,22 @@ func drawInfo() {
 		app.lastInfo = s
 	}
 }
+
+// searchText lives in the label above the list, so it stays visible during playback.
+func searchText() string {
+	if app.truncated {
+		return localizedText{"search_limit", []any{maxShown}}.render(locale)
+	}
+	return tr("search")
+}
 func refresh() {
 	q := textOf(app.search)
-	app.filtered = searchTracks(app.tracks, q, 2000)
+	app.filtered = searchTracks(app.tracks, q, maxShown+1)
+	app.truncated = len(app.filtered) > maxShown
+	if app.truncated {
+		app.filtered = app.filtered[:maxShown]
+	}
+	set(app.searchLabel, searchText())
 	sm(app.list, 0xb, 0, 0)
 	sm(app.list, lbReset, 0, 0)
 	sm(app.list, lbInit, uintptr(len(app.filtered)), uintptr(len(app.filtered)*100))
@@ -329,6 +346,10 @@ func tick() {
 		status("playing", name)
 	case paused:
 		status("paused", name)
+		if s.lost.Load() {
+			info("device_lost")
+			return
+		}
 	case failed:
 		if e := s.err.Load(); e != nil {
 			status("error", audioDetail(*e))
@@ -451,6 +472,10 @@ func receiveScan() {
 }
 func saveIndexWorker() {
 	for ts := range app.persistence {
+		if app.indexLocked.Load() {
+			post.Call(app.hwnd, wmApp+2, 0, 0)
+			continue
+		}
 		b, e := json.Marshal(ts)
 		if e == nil {
 			e = os.MkdirAll(filepath.Dir(app.indexPath), 0700)
@@ -471,19 +496,21 @@ func saveIndexWorker() {
 	}
 }
 func loadIndex() {
+	var r scanResult
 	b, e := os.ReadFile(app.indexPath)
-	var ts []track
 	if e == nil {
-		e = json.Unmarshal(b, &ts)
+		r.tracks, e = parseIndex(b)
 	}
-	if e == nil {
-		for i := range ts {
-			ts[i] = makeTrack(ts[i].Path)
+	if e != nil && !os.IsNotExist(e) {
+		// Keep the original aside before anything can be saved over it.
+		copyPath, err := setAside(app.indexPath, time.Now())
+		if err != nil {
+			app.indexLocked.Store(true)
+			copyPath = app.indexPath
 		}
-	} else if !os.IsNotExist(e) {
-		ts = nil
+		r.damaged = copyPath
 	}
-	app.scan <- scanResult{tracks: ts}
+	app.scan <- r
 	post.Call(app.hwnd, wmApp+1, 0, 0)
 }
 func wnd(h uintptr, m uint32, w, l uintptr) uintptr {
@@ -493,12 +520,19 @@ func wnd(h uintptr, m uint32, w, l uintptr) uintptr {
 	switch m {
 	case wmCreate:
 		app.hwnd = h
+		setDPI(windowDPI(h))
 		initControls()
 		return 0
 	case wmSize:
 		if app.list != 0 {
 			layout()
 		}
+		return 0
+	case wmDpiChanged:
+		setDPI(int(w & 0xffff))
+		r := (*rect)(unsafe.Pointer(l))
+		move.Call(h, uintptr(r.L), uintptr(r.T), uintptr(r.R-r.L), uintptr(r.B-r.T), 1)
+		layout()
 		return 0
 	case wmCommand:
 		id := int(w & 0xffff)
@@ -564,6 +598,9 @@ func wnd(h uintptr, m uint32, w, l uintptr) uintptr {
 			app.tracks = r.tracks
 			refresh()
 		}
+		if r.damaged != "" {
+			info("index_damaged", len(r.tracks), filepath.Base(r.damaged))
+		}
 		enable.Call(app.buttons[idAdd], 1)
 		return 0
 	case wmApp + 2:
@@ -609,6 +646,7 @@ func main() {
 	defer freeTheme()
 	go decoderLoop(app.decode)
 	go rendererLoop(app.render)
+	initDPI()
 	class := utf("PULSE_NATIVE_01")
 	title := utf(tr("title"))
 	cursor, _, _ := loadCursor.Call(0, 32512)
@@ -621,6 +659,9 @@ func main() {
 	runtime.KeepAlive(class)
 	if h == 0 {
 		return
+	}
+	if dpi != 96 {
+		setWindowPos.Call(h, 0, 0, 0, uintptr(px(780)), uintptr(px(480)), 0x16) // no move, z-order or activation
 	}
 	show.Call(h, 5)
 	update.Call(h)

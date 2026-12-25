@@ -55,11 +55,27 @@ func systemDLL(name string) *syscall.LazyDLL {
 	return syscall.NewLazyDLL(filepath.Join(syscall.UTF16ToString(b[:n]), name))
 }
 
+type hresultError struct {
+	where string
+	code  uint32
+}
+
+func (e hresultError) Error() string { return fmt.Sprintf("%s: HRESULT 0x%08X", e.where, e.code) }
+
 func hresult(hr uintptr, where string) error {
 	if int32(hr) < 0 {
-		return fmt.Errorf("%s: HRESULT 0x%08X", where, uint32(hr))
+		return hresultError{where, uint32(hr)}
 	}
 	return nil
+}
+
+// deviceLost reports that the endpoint went away (unplugged, disabled or audio service restarted).
+func deviceLost(e error) bool {
+	var h hresultError
+	if !errors.As(e, &h) {
+		return false
+	}
+	return h.code == 0x88890004 || h.code == 0x88890010 || h.code == 0x88890026
 }
 
 //go:uintptrescapes
@@ -320,13 +336,42 @@ func rendererLoop(jobs <-chan *session) {
 		}
 	}
 }
-func render(s *session) error {
-	began := s.created
+func render(s *session) error { return renderWith(s, playOutput) }
+
+// renderWith pauses when the endpoint disappears. Resuming opens the current default
+// device, so unplugging headphones never sends the music to the speakers by itself.
+func renderWith(s *session, play func(*session) (bool, error)) error {
+	played := false
+	for {
+		opened, e := play(s)
+		played = played || opened
+		if e == nil || s.canceled() || !played || (opened && !deviceLost(e)) {
+			return e
+		}
+		s.paused.Store(true)
+		s.lost.Store(true)
+		s.transition(paused)
+		for s.paused.Load() {
+			if s.canceled() {
+				return nil
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		s.lost.Store(false)
+	}
+}
+
+// playOutput reports whether the device could be opened, plus the error that ended playback.
+func playOutput(s *session) (bool, error) {
 	var o output
 	defer o.close()
 	if e := openOutput(&o); e != nil {
-		return e
+		return false, e
 	}
+	return true, o.play(s)
+}
+func (o *output) play(s *session) error {
+	began := s.created
 	if s.canceled() {
 		return nil
 	}

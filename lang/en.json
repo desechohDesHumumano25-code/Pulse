@@ -1,6 +1,8 @@
 {
   "title": "PULSE — Experimental player",
   "search": "Search library:",
+  "search_limit": "Showing the first %d. Type more to narrow down:",
+  "device_lost": "Audio output was lost. Press Pause / resume to continue.",
   "folder": "Music folder (path):",
   "open": "Open file…",
   "add": "Add folder",
@@ -24,6 +26,7 @@
   "enter_path": "Enter a folder path.",
   "scanning": "Indexing folder in the background…",
   "library": "Library: %d tracks",
+  "index_damaged": "The library file was damaged. Recovered %d tracks. Original: %s",
   "index_save": "Could not save the local index.",
   "unsupported": "Unsupported format. For folders, use Add folder.",
   "filter_audio": "Audio",

@@ -1,6 +1,8 @@
 {
   "title": "PULSE — Reproductor experimental",
   "search": "Buscar en la biblioteca:",
+  "search_limit": "Se muestran las primeras %d. Escribe más para afinar:",
+  "device_lost": "Se perdió la salida de audio. Pulsa Pausa / seguir para continuar.",
   "folder": "Carpeta musical (ruta):",
   "open": "Abrir archivo…",
   "add": "Añadir carpeta",
@@ -24,6 +26,7 @@
   "enter_path": "Introduce la ruta de una carpeta.",
   "scanning": "Indexando carpeta en segundo plano…",
   "library": "Biblioteca: %d canciones",
+  "index_damaged": "La biblioteca estaba dañada. Recuperé %d canciones. Original: %s",
   "index_save": "No se pudo guardar el índice local.",
   "unsupported": "Formato no admitido. Para carpetas, usa Añadir carpeta.",
   "filter_audio": "Audio",

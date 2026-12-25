@@ -1,7 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -56,6 +61,48 @@ type track struct {
 	key  string
 }
 
+// parseIndex returns every readable entry, plus an error if the file is damaged.
+func parseIndex(b []byte) ([]track, error) {
+	var ts []track
+	d := json.NewDecoder(bytes.NewReader(b))
+	t, e := d.Token()
+	if e != nil {
+		return nil, fmt.Errorf("library index: %w", e)
+	}
+	if t == nil {
+		return nil, nil
+	}
+	if t != json.Delim('[') {
+		return nil, errors.New("library index: not a list")
+	}
+	for d.More() {
+		var x track
+		if e = d.Decode(&x); e != nil {
+			return ts, e
+		}
+		if x.Path != "" {
+			ts = append(ts, makeTrack(x.Path))
+		}
+	}
+	_, e = d.Token()
+	return ts, e
+}
+
+// setAside renames a damaged index and never replaces an earlier copy.
+func setAside(p string, now time.Time) (string, error) {
+	base := strings.TrimSuffix(p, filepath.Ext(p)) + ".damaged-" + now.Format("20060102-150405")
+	for i := 1; i < 100; i++ {
+		dst := base + filepath.Ext(p)
+		if i > 1 {
+			dst = fmt.Sprintf("%s-%d%s", base, i, filepath.Ext(p))
+		}
+		if _, e := os.Lstat(dst); os.IsNotExist(e) {
+			return dst, os.Rename(p, dst)
+		}
+	}
+	return "", errors.New("library index: too many copies")
+}
+
 func makeTrack(p string) track {
 	n := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
 	return track{p, n, strings.ToLower(n + " " + p)}
@@ -102,6 +149,7 @@ type session struct {
 	pcm     *ring
 	eof     atomic.Bool
 	paused  atomic.Bool
+	lost    atomic.Bool
 	state   atomic.Int32
 	frames  atomic.Uint64
 	gaps    atomic.Uint64

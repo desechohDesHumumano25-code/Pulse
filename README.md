@@ -13,6 +13,12 @@ El tema, el idioma y la biblioteca se guardan por separado. La biblioteca existe
 
 Compilado para Windows x64 desde Linux con Go 1.23.2. Las diez pruebas multiplataforma pasaron en Linux. Sax confirmó que la compilación 0.3 funciona en Windows.
 
+### En el código, todavía sin descarga nueva
+
+- Si la biblioteca está dañada, guarda el original aparte y recupera las canciones legibles.
+- Si se pierde la salida de audio, queda en pausa. Sigue al pulsar **Pausa / seguir**. Se probó simulada, sin desenchufar auriculares.
+- Se ajusta a la escala de Windows y avisa cuando muestra solo las primeras 2000 canciones.
+
 ## English
 [Download PULSE 0.3 for Windows x64](https://github.com/desechohDesHumumano25-code/Pulse/releases/tag/v0.3.0)
 
@@ -25,6 +31,12 @@ PULSE is an experimental music player for 64-bit Windows. This version keeps the
 The theme, language and music library are stored separately. This version shares the existing library with PULSE 0.2. System dialogs still use the Windows display language. The translation packs `lang/es.json` and `lang/en.json` are embedded at build time. See `Go-LICENSE.txt` for the Go toolchain's distribution terms.
 
 Built for 64-bit Windows from Linux with Go 1.23.2. All ten cross-platform tests passed on Linux. Sax confirmed this 0.3 build worked on Windows.
+
+### In the source, not in a download yet
+
+- If the library file is damaged, the original is set aside and the readable tracks are recovered.
+- If the audio output is lost, playback pauses. Press **Pause / resume** to continue. Tested by simulation, without unplugging headphones.
+- It follows Windows display scaling and says when only the first 2000 tracks are shown.
 
 ## Licencia / License
 

@@ -28,7 +28,7 @@ func initLanguage(path string) {
 func toggleLanguage() {
 	locale = locale.next()
 	set(app.hwnd, tr("title"))
-	set(app.searchLabel, tr("search"))
+	set(app.searchLabel, searchText())
 	set(app.folderLabel, tr("folder"))
 	set(app.buttons[idTheme], themeLabel())
 	set(app.buttons[idLanguage], tr("lang"))
