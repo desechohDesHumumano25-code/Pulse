@@ -25,3 +25,11 @@ PULSE is an experimental music player for 64-bit Windows. This version keeps the
 The theme, language and music library are stored separately. This version shares the existing library with PULSE 0.2. System dialogs still use the Windows display language. The translation packs `lang/es.json` and `lang/en.json` are embedded at build time. See `Go-LICENSE.txt` for the Go toolchain's distribution terms.
 
 Built for 64-bit Windows from Linux with Go 1.23.2. All ten cross-platform tests passed on Linux. Sax confirmed this 0.3 build worked on Windows.
+
+## Licencia / License
+
+[PolyForm Noncommercial 1.0.0](LICENSE). Puedes usar, modificar y compartir Pulse sin fines comerciales, conservando la línea `Required Notice` que nombra a Sax.
+
+You may use, change and share Pulse for noncommercial purposes, keeping the `Required Notice` line that credits Sax.
+
+La licencia de Go (`Go-LICENSE.txt`) cubre solo las piezas de Go. / Go-LICENSE.txt covers only the Go components.
